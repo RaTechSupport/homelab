@@ -21,6 +21,10 @@
 #                    encrypted outbox and in Google Drive (PC report via Kuma monitor 11).
 # v1.7 (2026-11-03): jarvis-netstats freshness (hourly run, daily summaries up to yesterday,
 #                    last run without ERROR) + INFO on devices new to the network in 24 h.
+# v1.8 (2026-11-09): Lynis host-hardening result from the last report (score vs baseline, scan age,
+#                    warnings not yet reviewed). Lynis itself is NOT run here (it takes minutes).
+# v1.9 (2026-12-01): prints the text of each Lynis warning + open suggestion IDs (claude-ops can
+#                    read them via sudo -n jarvis-status); update-ub check also reads the rotated log.
 # ==============================================================================
 set -uo pipefail
 
@@ -38,6 +42,10 @@ UPDATE_LOG=/var/log/jarvis_update.log
 KUMA_DB=/home/admin/uptime-kuma_data/kuma.db
 NETSTATS_DIR=/var/lib/jarvis-netstats
 NETSTATS_LOG=/var/log/jarvis_netstats.log
+LYNIS_REPORT=/var/log/lynis-report.dat        # written by every Lynis run (lynis.timer daily ~10:00 UTC, or by hand)
+LYNIS_BASELINE=75                             # ratchet: raise it after each hardening step, so a regression WARNs
+                                              # (64 baseline 2026-11-09 -> 75 after quick wins 1-7 the same day)
+LYNIS_KNOWN_WARNINGS="NETW-2705"              # reviewed: host DNS = AT&T gateway only (deliberately not Pi-hole)
 
 if [[ $EUID -ne 0 ]]; then echo "Run with sudo: sudo jarvis-status"; exit 1; fi
 
@@ -316,7 +324,8 @@ section "Updates & security"
 sec=$(apt list --upgradable 2>/dev/null | grep -c -- '-security' || true)
 if (( sec > 0 )); then warn "$sec security update(s) pending (sudo update-ub, or wait for Sunday)"
 else ok "no pending security updates (as of the last apt update)"; fi
-last_up=$(grep -E 'SUCCESS:|PROBLEMS:' "$UPDATE_LOG" 2>/dev/null | tail -n1)
+# v1.9: also look in the rotated log (logrotate empties the current one on the 1st of the month)
+last_up=$(grep -hE 'SUCCESS:|PROBLEMS:' "$UPDATE_LOG.1" "$UPDATE_LOG" 2>/dev/null | tail -n1)
 if [[ -z $last_up ]]; then warn "no update-ub v2 run recorded in $UPDATE_LOG"
 else
   ts=${last_up:1:19}; up_age=$(( ( $(date +%s) - $(date -d "$ts" +%s 2>/dev/null || echo 0) ) / 86400 ))
@@ -344,6 +353,28 @@ fi
 ssh_fail=$(journalctl -u ssh --since -24h --no-pager 2>/dev/null | grep -cE 'Failed password|Invalid user' || true)
 if (( ssh_fail > 50 )); then warn "$ssh_fail failed SSH login attempts in 24h"
 else ok "failed SSH login attempts (24h): $ssh_fail"; fi
+
+# v1.8: Lynis host-hardening audit. Read-only: this reads the last report, it does not start a scan.
+# Run a scan by hand any time: sudo lynis audit system (details of a finding: sudo lynis show details <ID>).
+if pgrep -f 'lynis audit system' >/dev/null; then
+  info "Lynis scan running right now (its result shows here when it finishes)"
+elif [[ -s $LYNIS_REPORT ]]; then
+  ly_h=$(age_h "$LYNIS_REPORT")
+  ly_idx=$(grep -m1 '^hardening_index=' "$LYNIS_REPORT" | cut -d= -f2)
+  ly_sug=$(grep -c '^suggestion\[\]=' "$LYNIS_REPORT" || true)
+  mapfile -t ly_warn < <(grep '^warning\[\]=' "$LYNIS_REPORT" | cut -d= -f2- | cut -d'|' -f1 | sort -u)
+  ly_new=(); for w in "${ly_warn[@]}"; do [[ " $LYNIS_KNOWN_WARNINGS " == *" $w "* ]] || ly_new+=("$w"); done
+  if [[ ! $ly_idx =~ ^[0-9]+$ ]]; then warn "Lynis report has no hardening index (scan interrupted?): sudo lynis audit system"
+  elif (( ly_idx < LYNIS_BASELINE )); then warn "Lynis hardening index DROPPED to $ly_idx (baseline $LYNIS_BASELINE): sudo grep -E '^(warning|suggestion)' $LYNIS_REPORT"
+  else ok "Lynis hardening index $ly_idx (baseline $LYNIS_BASELINE), scan ${ly_h}h ago, $ly_sug suggestions"; fi
+  (( ly_h > 50 )) && warn "Lynis last scan ${ly_h}h ago (daily timer ~10:00 UTC): systemctl list-timers lynis.timer"
+  if (( ${#ly_new[@]} )); then warn "Lynis warning(s) not yet reviewed: ${ly_new[*]} (sudo lynis show details <ID>)"
+  elif (( ${#ly_warn[@]} )); then info "Lynis warning(s) already reviewed: ${ly_warn[*]}"; fi
+  # v1.9: show what each warning says and which suggestions are open, so no root shell is needed to read the report
+  while IFS='|' read -r w_id w_txt _; do info "Lynis warning $w_id: $w_txt"; done < <(grep '^warning\[\]=' "$LYNIS_REPORT" | cut -d= -f2- | sort -u)
+  ly_sugids=$(grep '^suggestion\[\]=' "$LYNIS_REPORT" | cut -d= -f2- | cut -d'|' -f1 | sort -u | tr '\n' ' ')
+  [[ -n $ly_sugids ]] && info "Lynis suggestion IDs: ${ly_sugids% }"
+else warn "no Lynis report yet ($LYNIS_REPORT): sudo lynis audit system"; fi
 
 # ---- summary --------------------------------------------------------------------------
 printf '\n%sSummary:%s %s%d OK%s, %s%d WARN%s, %s%d FAIL%s\n' "$D" "$N" "$G" "$N_OK" "$N" "$Y" "$N_WARN" "$N" "$R" "$N_FAIL" "$N"

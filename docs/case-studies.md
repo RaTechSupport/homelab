@@ -121,3 +121,18 @@ Real incidents and changes on JARVIS, Oct-Nov 2026. Each one: context, what happ
 **Decision.** The fault is on my side: the validator mishandles this unusual (unsigned, multi-hop) chain; the exact reason wasn't logged at the time. I prepared a targeted fix: skip validation for that one domain only (`domain-insecure`; zero security cost, because the zone carries no signatures anyway) and turn on SERVFAIL reason logging so the next spike explains itself. Nobody had noticed a problem, so I chose to **monitor instead of changing a critical service**, with the diagnosis saved as ready-to-run queries and the fix documented.
 
 **Lesson.** Security controls can fail closed in surprising ways. Compare against independent validators before blaming the network or the provider, keep the evidence reproducible, and change critical configuration when the benefit outweighs the risk, not just because a fix exists.
+
+## 8. Intermittent DNS latency: reproduce it with a compressed clock
+
+**Context.** Fresh (uncached) DNS lookups through my validating resolver slowly turned from ~25 ms into 100-400 ms every few days. A restart always "fixed" it, which hid the cause. Cached lookups were fine, so nobody complained; only my own probes and the monitoring noticed.
+
+**Investigation.**
+- **First guess was wrong.** I removed one cache module, saw fast results for 2.5 days and nearly called it solved. The fast period was just the resolver's normal good phase; a week later it was slow again. A single "fast" measurement proves nothing about a fault that comes and goes.
+- **Isolate the layer.** A query straight to an authoritative server took 10 ms, through a public resolver 32 ms, through mine 100-290 ms. With DNSSEC checks disabled mine was still 80-150 ms. Host, network, memory and sockets were normal. A fresh container with the *identical* config answered in 10-25 ms next to the slow one, so the cause was **state the live process builds up**, not the image, the config or the network.
+- **Make it observable.** The resolver's statistics were off. I enabled them (control channel on loopback only) and added an hourly, root-only, read-only logger: counters plus a timed fresh lookup per run.
+- **The pattern appeared in one day.** Fast for 24 h after the restart, slow from hour 24 to hour 48, fast again from hour 48. Not a steady build-up: a 24-hour cycle. 24 h is the resolver's maximum cache lifetime, and my own earlier speed tuning let it keep using *expired* records for another 24 h.
+- **Prove it in minutes, not days.** I started two throwaway copies with the same config and the 24 h timers shrunk to 2 minutes, differing only in the stale-serving setting. The copy with stale-serving went slow exactly when records expired (98-183 ms), then recovered; the other stayed at 10-31 ms for the whole 8-minute run.
+
+**Decision.** Turn stale-serving off in production (one line, config backed up, validated before restart) and confirm on the real system over its next 24-48 h window. Cost: an expired name now waits for a real lookup instead of an instant old answer, which is cheaper than the periodic slowdown.
+
+**Lesson.** Instrument on day one and don't wait for the fault to come back: if it depends on a timer, shrink the timer in a copy and change one variable. A week of spot checks was replaced by one 8-minute experiment. Also: my own "optimization" caused the problem; record why each tuning knob exists, and re-test it when symptoms appear.

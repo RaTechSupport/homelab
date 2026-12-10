@@ -65,6 +65,7 @@ HOST_PATHS=(
   /etc/ufw /etc/fstab /etc/hosts /etc/netplan /etc/samba/smb.conf
   /etc/ssh/sshd_config /etc/ssh/sshd_config.d /etc/docker/daemon.json
   /etc/cron.d /var/spool/cron/crontabs /etc/systemd/system
+  /etc/systemd/resolved.conf.d      # host DNS fallback drop-in
   /usr/local/bin /usr/local/sbin    # all custom scripts (whole folders, so new ones are included automatically)
   /etc/default/grub /etc/UPower/UPower.conf
   /var/lib/jarvis-netstats          # long-term DNS/ad-blocking/DHCP statistics (jarvis-netstats)
