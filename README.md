@@ -60,19 +60,20 @@ Real incidents and changes, written up as context, root cause, fix and what chan
 
 ## Scripts
 
-Version-controlled copies of the server's tooling, see [scripts/README.md](scripts/README.md): nightly backup with coverage check and checksums, the 3-2-1 mirror, weekly maintenance, a 10-second health check (`jarvis-status`, ~38 checks), a read-only security audit, DNS/DHCP watchdogs that feed heartbeat monitors, an hourly DNS/ad-blocking/DHCP statistics collector, and the Windows side of the off-site pull.
+Version-controlled copies of the server's tooling, see [scripts/README.md](scripts/README.md): nightly backup with coverage check and checksums, the 3-2-1 mirror, weekly maintenance, a 10-second health check (`jarvis-status`, ~40 checks), a read-only security audit, DNS/DHCP watchdogs that feed heartbeat monitors, an hourly DNS/ad-blocking/DHCP statistics collector, and the Windows side of the off-site pull.
 
 ## Operations practices
 
 - **Change management.** Every change is written down before it runs: what, why, how it will be verified, how to roll it back. Docker stack edits start from the live YAML. Backups are taken before risky changes; artifacts are verified, not success messages.
-- **Least privilege.** The account used for AI-assisted operations can run exactly one privileged command, a read-only audit, and cannot touch Docker. A human runs every change from reviewed commands.
+- **Least privilege.** The account used for AI-assisted operations can run only two privileged commands, a health check and an audit, both read-only, and cannot touch Docker. A human runs every change from reviewed commands.
 - **Monitoring that catches silent failures.** Heartbeat monitors fire when a scheduled job (backup, weekly update, off-site copy, DHCP/DNS/storage watchdogs) did *not* report in. Alerts are proven end to end.
 - **Tiered updates.** Daily unattended security updates, a weekly logged full upgrade, auto-updates for low-risk containers, planned changes (backup, verify, rollback) for high-impact ones. Major versions are pinned.
+- **Measured hardening.** A daily Lynis scan feeds the health check, which warns if the score drops below the last one reached (64 at the start, 81 now): named SSH accounts only, a USB device allow-list, unused kernel modules blocked. Container images are scanned with Trivy, and unmaintained ones replaced.
 - **Documented risk.** Risks that are knowingly accepted are recorded with the reason and a trigger to revisit them.
 
 ## Roadmap
 
-- Image CVE scanning (Trivy) and a host hardening baseline (Lynis)
+- Further hardening: file integrity monitoring, intrusion blocking, host auditing
 - Configuration as code (Ansible), reverse proxy with SSO, metrics (Prometheus/Grafana)
 - Migration to stronger hardware (Nextcloud on PostgreSQL) with a written disaster-recovery runbook
 - UPS for the network gear; wired backhaul

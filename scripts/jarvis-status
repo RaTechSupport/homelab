@@ -43,7 +43,7 @@ KUMA_DB=/home/admin/uptime-kuma_data/kuma.db
 NETSTATS_DIR=/var/lib/jarvis-netstats
 NETSTATS_LOG=/var/log/jarvis_netstats.log
 LYNIS_REPORT=/var/log/lynis-report.dat        # written by every Lynis run (lynis.timer daily ~10:00 UTC, or by hand)
-LYNIS_BASELINE=75                             # ratchet: raise it after each hardening step, so a regression WARNs
+LYNIS_BASELINE=81                             # ratchet: raise it after each hardening step, so a regression WARNs
                                               # (64 baseline 2026-11-09 -> 75 after quick wins 1-7 the same day)
 LYNIS_KNOWN_WARNINGS="NETW-2705"              # reviewed: host DNS = AT&T gateway only (deliberately not Pi-hole)
 
@@ -247,7 +247,7 @@ else warn "Pi-hole not blocking (doubleclick.net -> ${r:-no answer})"; fi
 st=$(dig +time=3 +tries=1 @127.0.0.1 "chk${RANDOM}.dnssec-failed.org" A 2>/dev/null | grep -oE 'status: [A-Z]+' | cut -d' ' -f2)
 case "$st" in
   SERVFAIL) ok "DNSSEC validation active (mis-signed domains are refused)" ;;
-  NOERROR|NXDOMAIN) fail "DNSSEC validation is OFF (mis-signed domain answered $st) - check the trust anchor in Unbound's pi-hole.conf" ;;
+  NOERROR|NXDOMAIN) fail "DNSSEC validation is OFF (mis-signed domain answered $st) - check the trust anchor in Unbound's config" ;;
   *) warn "DNSSEC check got no answer (${st:-timeout})" ;;
 esac
 

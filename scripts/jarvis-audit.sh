@@ -531,7 +531,7 @@ if (( HAVE_DOCKER )); then
     echo
   fi
   if has unbound; then
-    echo "--- Unbound config (host file)"; redact < /home/admin/unbound_config/pi-hole.conf 2>/dev/null | head -60
+    echo "--- Unbound config (host file)"; redact < /home/admin/unbound_config/custom.d/jarvis.conf 2>/dev/null | head -60
     timeout 20 docker exec unbound unbound-checkconf 2>&1 | head -3
     echo
   fi
