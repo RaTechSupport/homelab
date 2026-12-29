@@ -58,6 +58,7 @@ HOT_PATHS=(
   /home/admin/wg_easy
   /home/admin/duckdns
   /home/admin/unbound_config
+  /opt/website                      # public web page + nginx config (stack "website")
 )
 
 # Host settings kept for reference when rebuilding (skipped if absent)

@@ -25,12 +25,16 @@
 #                    warnings not yet reviewed). Lynis itself is NOT run here (it takes minutes).
 # v1.9 (2026-12-01): prints the text of each Lynis warning + open suggestion IDs (claude-ops can
 #                    read them via sudo -n jarvis-status); update-ub check also reads the rotated log.
+# v1.10 (2026-12-29): public website: its two containers are expected (15), the page must answer
+#                    through Cloudflare, and the tunnel must stay blocked from the LAN.
 # ==============================================================================
 set -uo pipefail
 
 # ---- what this node is supposed to look like --------------------------------
 EXPECTED_CONTAINERS=(dhcphelper dockerproxy duckdns homepage nextcloud pihole plex portainer
-                     signal-api unbound uptime-kuma watchtower wg-easy)
+                     signal-api unbound uptime-kuma watchtower website website-tunnel wg-easy)
+WEBSITE_URL=https://example.com/
+WEBSITE_TUNNEL_NET=192.0.2.0/24
 STORAGE=/mnt/6TB_Storage
 BACKUP_DIR=$STORAGE/jarvis_node_backups
 SSD_BACKUP_DIR=/var/backups/jarvis_node_backups
@@ -279,6 +283,15 @@ if systemctl is-active --quiet smbd; then ok "Samba (smbd) active"; else fail "S
 
 if ufw status 2>/dev/null | grep -q '^Status: active'; then ok "ufw firewall active"
 else fail "ufw firewall NOT active"; fi
+
+# Public website, fetched the way a visitor gets it (Cloudflare -> tunnel -> web server).
+code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$WEBSITE_URL")
+if [[ $code == 200 ]]; then ok "website answers through Cloudflare"
+else fail "website not answering through Cloudflare (HTTP $code): check the containers website + website-tunnel"; fi
+# The tunnel container talks to the internet, so it must never reach the LAN or other containers.
+n=$(iptables -S ufw-user-forward 2>/dev/null | grep -c -- "^-A ufw-user-forward -s $WEBSITE_TUNNEL_NET .*-j DROP")
+if (( n >= 3 )); then ok "website tunnel is blocked from the LAN ($n firewall rules)"
+else fail "website tunnel is NOT fully blocked from the LAN ($n of 3 rules): docker stop website-tunnel, then restore the 'ufw route deny' rules (CHANGELOG 2026-12-29)"; fi
 
 # ---- 6. monitoring ------------------------------------------------------------------
 section "Monitoring (Uptime Kuma's own view)"

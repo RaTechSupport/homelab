@@ -4,7 +4,7 @@ Public edition: no addresses, hostnames or secrets. Incidents behind many of the
 
 ## The 30-second pitch
 
-> "I run a single-node home server on repurposed hardware: an old laptop running Ubuntu Server and 13 Docker containers: media streaming, file sync, DHCP and DNS for the whole network with ad blocking, a WireGuard VPN, and monitoring that alerts my phone through Signal. The interesting part isn't the apps, it's how it's operated: one port open to the internet, every change logged with a rollback in Git with CI, encrypted 3-2-1 backups that are restore-tested, updates tiered by risk, and monitoring that also alerts when a scheduled job silently didn't run."
+> "I run a single-node home server on repurposed hardware: an old laptop running Ubuntu Server and 15 Docker containers: media streaming, file sync, DHCP and DNS for the whole network with ad blocking, a WireGuard VPN, a small public website, and monitoring that alerts my phone through Signal. The interesting part isn't the apps, it's how it's operated: one port open to the internet, every change logged with a rollback in Git with CI, encrypted 3-2-1 backups that are restore-tested, updates tiered by risk, and monitoring that also alerts when a scheduled job silently didn't run."
 
 ## The stack, layer by layer
 
@@ -30,6 +30,7 @@ flowchart TB
   DISK[(5 TB data drive)]
   SSD[(internal SSD)]
   PC[Admin PC] -->|pulls encrypted copy| Cloud[(Google Drive)]
+  WEB[public website<br/>nginx + cloudflared, isolated networks] -->|outbound-only tunnel| CF((Cloudflare))
   R --> WG
   WG --> FW
   FW --> PX & NC & PH & HP
@@ -51,13 +52,14 @@ flowchart TB
 
 ### 3. Container platform
 - Docker, stacks managed as **Compose files in Portainer**; Portainer itself runs from a `docker run` recipe kept in Git.
-- Separate Docker networks: a VPN/DNS network and a small dedicated **alerting** network for monitoring -> notification service.
+- Separate Docker networks: a VPN/DNS network, a small dedicated **alerting** network for monitoring -> notification service, and two for the public website (next section).
 - Container IPs change on every restart, so nothing depends on them: firewall rules are port/subnet based, services talk by name. The deliberate exception: Pi-hole and Unbound are pinned, because Pi-hole resolves its upstream only at startup (case study 2).
 - Log size caps for all containers (applied when a container is recreated).
 
 ### 4. Network edge and remote access
 - The router forwards **exactly one port: WireGuard**. Media, admin pages, SSH and file shares are reachable only from the LAN or through the VPN.
 - A dynamic-DNS container keeps a stable hostname pointed at a changing home IP.
+- **A public website without an open port:** [robertmaddux.com](https://robertmaddux.com) is a static page in a read-only, non-root nginx container on an internal-only Docker network. A `cloudflared` container opens an **outbound** tunnel to Cloudflare, which handles TLS and hides the home address. Whoever controls the tunnel account could point it at other targets, so the tunnel's network is firewalled off from every private address range. Proven by testing before and after the rule, and again from both website networks after a reboot; the health check and the audit keep watching it.
 - **Least privilege on the VPN itself:** a guest's VPN peer is limited by per-peer firewall rules inside the WireGuard container to the media server and DNS, with split tunnelling so their browsing never exits through my connection.
 
 ### 5. Host firewall
@@ -66,7 +68,7 @@ flowchart TB
 
 ### 6. DHCP and DNS
 - **Pi-hole is the network's DHCP server** (the ISP gateway can't hand out a custom DNS server). A relay container on the host network forwards DHCP broadcasts into Pi-hole's bridge network. Known devices have static leases with names, so `name.lan` resolves locally.
-- Devices -> **Pi-hole** (ad/tracker blocking, cache) -> **Unbound** (recursive resolver: asks the root servers directly, no third-party DNS provider; large caches, prefetch, serve-expired).
+- Devices -> **Pi-hole** (ad/tracker blocking, cache) -> **Unbound** (recursive resolver: asks the root servers directly, no third-party DNS provider; large caches, prefetch).
 - **DNSSEC validation:** found silently off (the custom config lacked the trust anchor), fixed, and tested automatically: a deliberately mis-signed domain must be refused.
 - **Emergency rollback** if the server is down for long: turn the gateway's DHCP back on.
 
@@ -75,8 +77,9 @@ flowchart TB
 - **Nextcloud** (file sync), **Homepage** (dashboard; reads Docker through a proxy that allows only the single API call it needs, derived from the proxy's own access log).
 
 ### 8. Observability and alerting
-- **Uptime Kuma**, 11 monitors: HTTP checks for the services, a ping of the gateway (Wi-Fi backhaul), and **heartbeat (push) monitors** for the nightly backup, the storage mount, the weekly maintenance job, DHCP, an uncached DNS lookup every minute, and the off-site copy. "Alert me if this *didn't* happen."
+- **Uptime Kuma**, 12 monitors: HTTP checks for the services, a check of the public website that goes out to the internet and back in through the tunnel, a ping of the gateway, and **heartbeat (push) monitors** for the nightly backup, the storage mount, the weekly maintenance job, DHCP, an uncached DNS lookup every minute, and the off-site copy. "Alert me if this *didn't* happen."
 - Alerts go to **Signal** through a self-hosted signal-cli API, proven end to end with real down/up alerts.
+- Monitoring that lives on the server can't report that the whole house is offline, so Cloudflare e-mails me when the website tunnel drops.
 - Tuned against false alarms: retries ride out planned maintenance; the backup stops the monitor first and starts it last so alerts can always be delivered.
 - `jarvis-status`: a 10-second health check (~38 checks, OK/WARN/FAIL), including the whole backup chain and the statistics collector. A deeper read-only audit produces a full scorecard.
 - **Long-term data:** an hourly collector writes DNS, ad-blocking and DHCP statistics to CSV (per day, hour and client; top blocked/allowed domains; every device that ever got a lease), because Pi-hole keeps raw queries only ~3 months.
@@ -89,12 +92,12 @@ flowchart TB
 
 ### 10. Patching and updates
 - Ubuntu's unattended security updates daily; a weekly scripted full upgrade (non-interactive, keeps local config, prunes images, reports upgrades/held packages/reboot-needed, verifies all containers, reports to monitoring, shares a lock with the backup). Kernel updates need a planned reboot; the health check flags it.
-- Containers: **tiered auto-updates.** Low-risk services update nightly; high-impact ones (file sync, DNS, management UI) are watch-only and updated as planned changes (backup, update, verify, log). Old images are kept a week for rollback. **Major versions are pinned** where a project freezes `latest` (case study 5).
+- Containers: **tiered auto-updates.** Most services update nightly, after the backup; high-impact ones (DNS/DHCP, management UI) are updated only as planned changes (backup, update, verify, log). Old images are kept a week for rollback. **Major versions are pinned** where a project freezes `latest` (case study 5).
 
 ### 11. Operations practice
 - **Change management:** every change has what / why / verification / rollback in a change log, committed to Git. Before editing a stack, the live YAML is compared first.
 - **CI:** ShellCheck on every push; this public repo is produced by an export script with a leak check and also runs a secret scanner.
-- **Least privilege for automation:** the account used for AI-assisted operations has no Docker or sudo rights except one read-only audit command; the human runs every change from reviewed commands.
+- **Least privilege for automation:** the account used for AI-assisted operations has no Docker or sudo rights except two read-only commands (health check and audit); the human runs every change from reviewed commands.
 - **Risk register:** risks I chose to accept are written down with the reason and a revisit trigger.
 
 ## Walk-throughs
@@ -121,6 +124,7 @@ HTTP monitors and heartbeats in Uptime Kuma -> Signal message. Proven when a fir
 | Off-site backup needed, server shouldn't hold cloud keys | Public-key encryption on the server, pull model, chrooted read-only SFTP, restore test | 3-2-1 in place; the first restore test caught a key-storage problem before a real disaster did |
 | One day with 10x the usual failed DNS lookups | Drilled down by hour, domain and client; reproduced live; compared with three public validating resolvers and `delv` | Found my validator rejecting an unsigned CDN chain; targeted zero-risk fix documented, monitoring instead of a risky change |
 | Monitoring tool stuck on an old major version | Researched the tag policy, rehearsed the DB migration on an isolated copy, fixed my own readiness check | Upgraded with a ~10-minute planned gap and a tested rollback |
+| Wanted a public website from home without opening a port or exposing other services | Outbound tunnel, locked-down containers, firewall block on the tunnel network proven with a before/after test; moved DNS with a mail baseline test and a one-step rollback | Live with zero new open ports; mail tested working before and after; in backup, monitoring and audit the same day |
 | Data drive vanished in a power blip; services ran on empty folders | Root-caused, made the mount point immutable, ordered Docker after the mount, added a storage heartbeat | The failure mode is prevented and alerted |
 | DNSSEC assumed on, actually off | Tested with a mis-signed domain, found the missing trust anchor, fixed it, automated the test | Forged DNS answers are refused, checked on every status run |
 

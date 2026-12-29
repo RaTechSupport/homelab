@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 #
 # jarvis-audit.sh - READ-ONLY configuration, health and security audit of the JARVIS node.
+# v3.4 (2026-12-29): public website: tunnel network blocked from private addresses, no published
+#                    ports; --deep also expects /opt/website in the archive.
 # v3.3 (2026-11-03): SSH accounts: keys in /etc/ssh/authorized_keys too (with key options), every
 #                    account with a key + its effective sshd limits; system accounts (backuppull)
 #                    must be chrooted read-only SFTP; secret test covers the SSD copies + outbox.
@@ -435,6 +437,14 @@ grep -q 'DOCKER-USER' /etc/ufw/after.rules 2>/dev/null \
 n_any=$(iptables -S ufw-user-forward 2>/dev/null | grep -- '^-A' | grep -vc -- ' -s ')
 (( n_any > 0 )) && finding WARN "$n_any ufw route rule(s) accept traffic from ANY source (no -s restriction)" \
                 || finding PASS "all ufw route rules restrict their source"
+if have docker && docker inspect website-tunnel >/dev/null 2>&1; then
+  n_blk=$(iptables -S ufw-user-forward 2>/dev/null | grep -c -- '^-A ufw-user-forward -s 192.0.2.0/24 .*-j DROP')
+  (( n_blk >= 3 )) && finding PASS "website tunnel network is blocked from all private addresses ($n_blk ufw route deny rules)" \
+                   || finding FAIL "website tunnel network can reach private addresses ($n_blk of 3 ufw route deny rules present)"
+  web_ports="$( { docker port website; docker port website-tunnel; } 2>/dev/null | tr '\n' ' ')"
+  [[ -z ${web_ports// /} ]] && finding PASS "website containers publish no ports" \
+                            || finding WARN "website containers publish ports: $web_ports"
+fi
 
 # ---------------------------------------------------------------- 6
 HAVE_DOCKER=0; have docker && docker info >/dev/null 2>&1 && HAVE_DOCKER=1
@@ -606,7 +616,7 @@ if [[ -n $NEWEST ]]; then
       finding FAIL "deep check: archive does NOT match its SHA-256"
     fi
     tar -tzf "$nf" > /tmp/.jarvis-audit-listing.$$ 2>&1
-    for p in /opt/plex/config /opt/nextcloud/config /mnt/6TB_Storage/nextcloud_data /home/admin/wg_easy /home/admin/uptime-kuma_data /home/admin/signal-api /etc/pihole /var/lib/docker/volumes/portainer_data; do
+    for p in /opt/plex/config /opt/nextcloud/config /mnt/6TB_Storage/nextcloud_data /home/admin/wg_easy /home/admin/uptime-kuma_data /home/admin/signal-api /etc/pihole /var/lib/docker/volumes/portainer_data /opt/website; do
       grep -qF "./data$p/" /tmp/.jarvis-audit-listing.$$ && echo "  in archive: $p" || { echo "  MISSING: $p"; finding FAIL "deep check: $p is missing from the newest archive"; }
     done
     rm -f /tmp/.jarvis-audit-listing.$$
