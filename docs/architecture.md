@@ -23,6 +23,7 @@ flowchart TB
       HP[Homepage] --> SP[docker-socket-proxy<br/>read-only, 1 endpoint]
       KU[Uptime Kuma] --> SG[signal-api]
       PT[Portainer] ; WT[Watchtower]
+      WEB[public website<br/>nginx + cloudflared,<br/>isolated networks]
     end
     BK[backup + mirror jobs]
     ST[jarvis-status / audit / watchdogs]
@@ -30,7 +31,7 @@ flowchart TB
   DISK[(5 TB data drive)]
   SSD[(internal SSD)]
   PC[Admin PC] -->|pulls encrypted copy| Cloud[(Google Drive)]
-  WEB[public website<br/>nginx + cloudflared, isolated networks] -->|outbound-only tunnel| CF((Cloudflare))
+  WEB -->|outbound-only tunnel| CF((Cloudflare))
   R --> WG
   WG --> FW
   FW --> PX & NC & PH & HP
