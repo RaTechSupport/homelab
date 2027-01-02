@@ -60,7 +60,7 @@ flowchart TB
 ### 4. Network edge and remote access
 - The router forwards **exactly one port: WireGuard**. Media, admin pages, SSH and file shares are reachable only from the LAN or through the VPN.
 - A dynamic-DNS container keeps a stable hostname pointed at a changing home IP.
-- **A public website without an open port:** [robertmaddux.com](https://robertmaddux.com) is a static page in a read-only, non-root nginx container on an internal-only Docker network. A `cloudflared` container opens an **outbound** tunnel to Cloudflare, which handles TLS and hides the home address. Whoever controls the tunnel account could point it at other targets, so the tunnel's network is firewalled off from every private address range. Proven by testing before and after the rule, and again from both website networks after a reboot; the health check and the audit keep watching it.
+- **A public website without an open port:** [robertmaddux.com](https://robertmaddux.com) is a small static site in a read-only, non-root nginx container on an internal-only Docker network. A `cloudflared` container opens an **outbound** tunnel to Cloudflare, which handles TLS and hides the home address. Whoever controls the tunnel account could point it at other targets, so the tunnel's network is firewalled off from every private address range. Proven by testing before and after the rule, and again from both website networks after a reboot; the health check and the audit keep watching it.
 - **Least privilege on the VPN itself:** a guest's VPN peer is limited by per-peer firewall rules inside the WireGuard container to the media server and DNS, with split tunnelling so their browsing never exits through my connection.
 
 ### 5. Host firewall

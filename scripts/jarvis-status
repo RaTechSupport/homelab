@@ -239,7 +239,7 @@ st=$(grep -oE 'status: [A-Z]+' <<<"$out" | cut -d' ' -f2)
 ms=$(grep -oE 'Query time: [0-9]+' <<<"$out" | grep -oE '[0-9]+$')
 case "$st" in
   NOERROR|NXDOMAIN) ok "Pi-hole -> Unbound works (uncached lookup ${ms:-?} ms)" ;;
-  *) fail "Uncached lookups fail (${st:-timeout}): Pi-hole cannot reach Unbound/internet, only cached names work. Check: docker exec pihole pihole-FTL --config dns.upstreams (expect 172.22.0.54#53)" ;;
+  *) fail "Uncached lookups fail (${st:-timeout}): Pi-hole cannot reach Unbound/internet, only cached names work. Check: docker exec pihole pihole-FTL --config dns.upstreams (expect <unbound-ip>#53)" ;;
 esac
 r=$(dig +short +time=2 +tries=1 @127.0.0.1 doubleclick.net 2>/dev/null | head -n1)
 if [[ $r == 0.0.0.0 ]]; then ok "Pi-hole is blocking ads"

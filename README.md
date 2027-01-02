@@ -24,7 +24,7 @@ The apps are the easy part. This repo is about **how it is operated**: one port 
 | Service | Purpose |
 |---|---|
 | Pi-hole + Unbound | DHCP server and DNS for the whole network: ad/tracker blocking, recursive resolving with DNSSEC validation |
-| nginx + cloudflared | My public website, [robertmaddux.com](https://robertmaddux.com): a static page behind a Cloudflare Tunnel, no open port, read-only non-root containers, tunnel network firewalled off from the LAN |
+| nginx + cloudflared | My public website, [robertmaddux.com](https://robertmaddux.com): a small static site behind a Cloudflare Tunnel, no open port, read-only non-root containers, tunnel network firewalled off from the LAN |
 | wg-easy (WireGuard) | Remote access; the only open port on the router. Guest peers are limited to specific services |
 | Plex | Media streaming (LAN and VPN only, media mounted read-only) |
 | Nextcloud | File sync |

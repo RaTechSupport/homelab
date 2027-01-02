@@ -18,7 +18,7 @@ ms="$(grep -oE 'Query time: [0-9]+' <<<"$out" | grep -oE '[0-9]+$')"
 
 case "$st" in
   NOERROR|NXDOMAIN) status=up;   msg="OK uncached lookup ${ms:-?} ms" ;;
-  *)                status=down; msg="Uncached lookup failed (${st:-timeout}). Check: docker exec pihole pihole-FTL --config dns.upstreams (expect 172.22.0.54#53)" ;;
+  *)                status=down; msg="Uncached lookup failed (${st:-timeout}). Check: docker exec pihole pihole-FTL --config dns.upstreams (expect <unbound-ip>#53)" ;;
 esac
 args=(--data-urlencode "status=$status" --data-urlencode "msg=$msg")
 [[ -n $ms ]] && args+=(--data-urlencode "ping=$ms")
